@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>棧板堆疊圖案 Pallet Patterns｜交錯層圖案搜尋與穩定度評估</title>
+<meta name="description" content="為紙箱在棧板上產生交錯層堆疊圖案：斷頭台（guillotine）遞迴、列／行 DP、區塊圖案，評估面積與立方利用率、支撐率與交錯穩定度。">
+<style>
+:root{--bg:#14100c;--panel:#211a13;--panel2:#2a2118;--ink:#f3e9da;--mut:#b8a58c;--acc:#e8a33d;--acc2:#7fb069;--bad:#e4572e;--line:#3d2f21;--radius:14px}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Noto Sans TC","PingFang TC","Microsoft JhengHei",system-ui,sans-serif;line-height:1.55}
+header{padding:22px 16px 8px;max-width:1080px;margin:auto}
+h1{font-size:1.55rem;margin:0 0 4px}
+h1 .en{color:var(--acc);font-size:1rem;font-weight:600;letter-spacing:.04em}
+.sub{color:var(--mut);margin:0;font-size:.92rem}
+main{max-width:1080px;margin:auto;padding:12px 16px 28px;display:grid;gap:14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:16px}
+.card h2{font-size:1.05rem;margin:0 0 10px;color:var(--acc)}
+.grid{display:grid;gap:14px}
+@media(min-width:860px){.grid.two{grid-template-columns:1fr 1fr}.grid.main{grid-template-columns:340px 1fr}}
+label{display:block;font-size:.85rem;color:var(--mut);margin:10px 0 2px}
+label b{color:var(--ink);font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--acc)}
+input[type=number]{width:92px;background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:5px 8px}
+select{background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:6px 8px;max-width:100%}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+button{background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:999px;padding:7px 14px;cursor:pointer;font-size:.88rem}
+button:hover{border-color:var(--acc)}
+button.on{background:var(--acc);color:#1c130a;border-color:var(--acc);font-weight:700}
+canvas{width:100%;height:auto;display:block;background:#191309;border:1px solid var(--line);border-radius:10px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:10px}
+.kpi{background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:10px}
+.kpi .v{font-size:1.28rem;font-weight:800;color:var(--acc);font-variant-numeric:tabular-nums}
+.kpi .k{font-size:.76rem;color:var(--mut)}
+table{width:100%;border-collapse:collapse;font-size:.86rem;font-variant-numeric:tabular-nums}
+th,td{padding:7px 6px;border-bottom:1px solid var(--line);text-align:right}
+th:first-child,td:first-child{text-align:left}
+th{color:var(--mut);font-weight:600}
+tbody tr{cursor:pointer}
+tbody tr:hover{background:var(--panel2)}
+tbody tr.sel{background:#3a2a16;outline:1px solid var(--acc)}
+.bar{height:9px;background:var(--panel2);border-radius:99px;overflow:hidden;margin:3px 0 8px}
+.bar i{display:block;height:100%;background:linear-gradient(90deg,var(--acc2),var(--acc))}
+.note{font-size:.85rem;color:var(--mut)}
+.note b{color:var(--ink)}
+.warn{color:var(--bad);font-weight:700}
+footer{max-width:1080px;margin:auto;padding:0 16px 34px;color:var(--mut);font-size:.8rem}
+code{background:var(--panel2);padding:1px 6px;border-radius:6px}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:.8rem;color:var(--mut);margin-top:8px}
+.sw{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:4px}
+</style>
+</head>
+<body>
+<header>
+<h1>棧板堆疊圖案 <span class="en">PALLET PATTERNS</span></h1>
+<p class="sub">給定棧板與紙箱尺寸，搜尋交錯層（interlocking layer）圖案家族——區塊、斷頭台切割、列／行 DP——並量化面積利用率、立方利用率與堆疊穩定度。</p>
+</header>
+<main>
+<div class="grid main">
+<section class="card" aria-label="參數">
+<h2>尺寸參數（mm）</h2>
+<label for="preset">棧板規格預設</label>
+<select id="preset">
+<option value="1200x1000">EUR / ISO 1200 × 1000</option>
+<option value="1100x1100">亞洲方板 1100 × 1100</option>
+<option value="1200x800">EUR-1 1200 × 800</option>
+<option value="1219x1016">GMA 48″ × 40″（1219 × 1016）</option>
+<option value="custom">自訂</option>
+</select>
+<label>棧板長 L <b id="vPL">1200</b> mm</label>
+<input type="range" id="inPL" min="600" max="1600" step="10" value="1200">
+<label>棧板寬 W <b id="vPW">1000</b> mm</label>
+<input type="range" id="inPW" min="600" max="1600" step="10" value="1000">
+<label>紙箱長 l <b id="vCL">400</b> mm</label>
+<input type="range" id="inCL" min="120" max="800" step="10" value="400">
+<label>紙箱寬 w <b id="vCW">300</b> mm</label>
+<input type="range" id="inCW" min="120" max="800" step="10" value="300">
+<label>紙箱高 h <b id="vCH">250</b> mm</label>
+<input type="range" id="inCH" min="80" max="600" step="10" value="250">
+<label>單箱重量 <b id="vWT">12</b> kg</label>
+<input type="range" id="inWT" min="1" max="40" step="0.5" value="12">
+<label>最大堆疊總高（含棧板 150 mm）<b id="vMH">1800</b> mm</label>
+<input type="range" id="inMH" min="600" max="2600" step="50" value="1800">
+<label for="objective">排序目標</label>
+<select id="objective">
+<option value="count">箱數優先（再比穩定度）</option>
+<option value="balanced">平衡：箱數 + 穩定度加權</option>
+<option value="stable">穩定優先（箱數差 ≤1 時）</option>
+</select>
+<p class="note" id="fitNote"></p>
+</section>
+
+<section class="card" aria-label="圖案">
+<h2 id="patTitle">圖案俯視圖</h2>
+<div class="row" role="group" aria-label="圖層檢視">
+<button id="btnLayerA" class="on">奇數層 A</button>
+<button id="btnLayerB">偶數層 B（鏡像交錯）</button>
+<button id="btnLayerAB">A+B 疊合</button>
+</div>
+<canvas id="cvTop" width="720" height="560" style="margin-top:10px"></canvas>
+<div class="legend">
+<span><span class="sw" style="background:#e8a33d"></span>方向 0（長邊沿 L）</span>
+<span><span class="sw" style="background:#7fb069"></span>方向 1（旋轉 90°）</span>
+<span><span class="sw" style="background:#5b4632"></span>棧板未覆蓋區</span>
+</div>
+<h2 style="margin-top:18px">側面堆疊示意</h2>
+<canvas id="cvSide" width="720" height="300"></canvas>
+</section>
+</div>
+
+<section class="card" aria-label="指標">
+<h2>所選圖案指標</h2>
+<div class="kpis">
+<div class="kpi"><div class="v" id="kCount">–</div><div class="k">每層箱數（面積上界 <span id="kBound">–</span>）</div></div>
+<div class="kpi"><div class="v" id="kUtil">–</div><div class="k">層面積利用率</div></div>
+<div class="kpi"><div class="v" id="kLayers">–</div><div class="k">可堆層數 / 總箱數 <span id="kTotal">–</span></div></div>
+<div class="kpi"><div class="v" id="kCube">–</div><div class="k">立方利用率（對最大高包絡）</div></div>
+<div class="kpi"><div class="v" id="kWeight">–</div><div class="k">總重（含棧板約 25 kg）</div></div>
+<div class="kpi"><div class="v" id="kStab">–</div><div class="k">穩定度評分（0–100）</div></div>
+</div>
+<div style="margin-top:14px">
+<div class="note">上層平均支撐率（鏡像交錯時）<b id="vSup">–</b></div><div class="bar"><i id="barSup"></i></div>
+<div class="note">最弱一箱支撐率 <b id="vMinSup">–</b></div><div class="bar"><i id="barMinSup"></i></div>
+<div class="note">跨縫橋接率（上層箱壓住 ≥2 個下層箱的比例）<b id="vBridge">–</b></div><div class="bar"><i id="barBridge"></i></div>
+<div class="note">重心偏移（相對棧板中心，越小越好）<b id="vCg">–</b></div><div class="bar"><i id="barCg"></i></div>
+</div>
+<p class="note" id="stabNote"></p>
+</section>
+
+<section class="card" aria-label="候選圖案">
+<h2>圖案家族搜尋結果（點列切換）</h2>
+<div style="overflow-x:auto">
+<table>
+<thead><tr><th>圖案</th><th>每層箱數</th><th>面積利用率</th><th>支撐率</th><th>橋接率</th><th>穩定度</th><th>綜合分</th></tr></thead>
+<tbody id="candBody"></tbody>
+</table>
+</div>
+<p class="note">搜尋家族：<b>區塊圖案</b>（全同向格狀，柱式堆疊、抗壓佳但不交錯）、<b>斷頭台遞迴</b>（guillotine：遞迴以一刀切分矩形區域並記憶化，保證可由直線切割分區擺放）、<b>列 DP／行 DP</b>（每列可選方向、以動態規劃決定列高序列，天然形成磚砌交錯）。每種家族另試棧板旋轉 90°。面積上界 = ⌊棧板面積 ÷ 紙箱底面積⌋，是任何圖案都不能超過的硬上限。</p>
+</section>
+
+<section class="card" aria-label="方法說明">
+<h2>穩定度怎麼算？</h2>
+<p class="note">偶數層採奇數層的<b>左右鏡像</b>（業界常用交錯手法）。對上層每一箱，計算其底面與下層各箱頂面的<b>矩形重疊面積</b>總和 ÷ 箱底面積 = 支撐率；壓住的下層箱數 ≥2 視為<b>跨縫橋接</b>，能把載重分散並抵抗水平滑移。穩定度評分 = 45% 平均支撐 + 20% 最弱支撐 + 25% 橋接率 + 10% 重心居中程度。注意：全同向區塊圖案若上下層完全對齊，支撐率 100% 但橋接率 0——抗壓強、抗剪弱；交錯圖案犧牲一點支撐換取整體鎖固。紙箱抗壓強度（BCT）還受含水率、堆疊時間與圖案影響，本頁不做強度校核。</p>
+</section>
+</main>
+<footer>
+<p><b>免責聲明：</b>本頁為教學與規劃輔助工具，圖案與穩定度評分為簡化幾何模型（剛性矩形、均勻重量、鏡像交錯），未考慮紙箱變形、摩擦係數、棧板剛度、運輸振動與綑綁／纏膜方式。實際出貨前請依紙箱廠商堆疊測試（如 ISTA / ASTM 規範）與現場試堆驗證，勿直接以本頁評分作為安全依據。</p>
+</footer>
+<script>
+"use strict";
+/* ============ 核心演算法（純函數，可獨立測試） ============ */
+const EPS=1e-9;
+/* 矩形重疊面積：a,b = {x,y,w,h} */
+function rectOverlapArea(a,b){
+  const ox=Math.min(a.x+a.w,b.x+b.w)-Math.max(a.x,b.x);
+  const oy=Math.min(a.y+a.h,b.y+b.h)-Math.max(a.y,b.y);
+  return (ox>0&&oy>0)?ox*oy:0;
+}
+/* 面積上界：任何圖案的每層箱數上限 */
+function areaBound(PL,PW,cl,cw){return Math.floor((PL*PW)/(cl*cw)+EPS);}
+/* 區塊（格狀）圖案：rot=false 長邊沿 L；置中擺放 */
+function gridPattern(PL,PW,cl,cw,rot){
+  const bw=rot?cw:cl, bh=rot?cl:cw;
+  const nx=Math.floor(PL/bw+EPS), ny=Math.floor(PW/bh+EPS);
+  const ox=(PL-nx*bw)/2, oy=(PW-ny*bh)/2, boxes=[];
+  for(let j=0;j<ny;j++)for(let i=0;i<nx;i++)
+    boxes.push({x:ox+i*bw,y:oy+j*bh,w:bw,h:bh,rot:!!rot});
+  return boxes;
+}
+/* 列 DP：把棧板寬切成一列列，每列選方向 0（列高=cw,每箱寬=cl）
+   或方向 1（列高=cl,每箱寬=cw），DP 最大化總箱數（同箱數時偏好方向交替） */
+function rowPattern(PL,PW,cl,cw){
+  const opts=[{h:cw,bw:cl,rot:false},{h:cl,bw:cw,rot:true}]
+    .map(o=>({...o,n:Math.floor(PL/o.bw+EPS)})).filter(o=>o.n>0);
+  if(!opts.length)return[];
+  /* 狀態：已用高度（以 1mm 量化）x 上一列方向 -> {count,score,prev} */
+  const H=Math.round(PW);
+  const dp=new Array(H+1).fill(null); dp[0]={count:0,alt:0,rows:[]};
+  for(let y=0;y<=H;y++){
+    if(!dp[y])continue;
+    for(const o of opts){
+      const ny=y+Math.round(o.h); if(ny>H)continue;
+      const last=dp[y].rows.length?dp[y].rows[dp[y].rows.length-1].rot:null;
+      const cand={count:dp[y].count+o.n,
+        alt:dp[y].alt+((last!==null&&last!==o.rot)?1:0),
+        rows:dp[y].rows.concat([{y,h:o.h,bw:o.bw,n:o.n,rot:o.rot}])};
+      const cur=dp[ny];
+      if(!cur||cand.count>cur.count||(cand.count===cur.count&&cand.alt>cur.alt))dp[ny]=cand;
+    }
+  }
+  let best=null;
+  for(let y=0;y<=H;y++)if(dp[y]&&(!best||dp[y].count>best.count||
+    (dp[y].count===best.count&&dp[y].alt>best.alt)))best=dp[y];
+  if(!best)return[];
+  const usedH=best.rows.reduce((s,r)=>s+r.h,0), oy=(PW-usedH)/2, boxes=[];
+  for(const r of best.rows){
+    const ox=(PL-r.n*r.bw)/2;
+    for(let i=0;i<r.n;i++)boxes.push({x:ox+i*r.bw,y:oy+r.y,w:r.bw,h:r.h,rot:r.rot});
+  }
+  return boxes;
+}
+/* 行 DP = 列 DP 的轉置 */
+function colPattern(PL,PW,cl,cw){
+  return rowPattern(PW,PL,cl,cw).map(b=>({x:b.y,y:b.x,w:b.h,h:b.w,rot:b.rot}));
+}
+/* 斷頭台遞迴：區域 (W,H) 內最佳擺放。
+   候選：整區格狀（兩方向）；垂直一刀切成左右、水平一刀切成上下，
+   切點只取紙箱邊長的倍數（最優解可平移至此），記憶化子區域。 */
+function guillotinePattern(PL,PW,cl,cw){
+  /* 先以計數 DP（記憶化 + 面積上界剪枝）求最佳箱數，再依決策重建擺放，
+     避免遞迴中反覆複製箱子陣列 */
+  const memo=new Map();
+  const gridCount=(W,H,rot)=>Math.floor(W/(rot?cw:cl)+EPS)*Math.floor(H/(rot?cl:cw)+EPS);
+  function cuts(dim){
+    const s=new Set();
+    for(let x=cl;x<dim;x+=cl)s.add(Math.round(x));
+    for(let x=cw;x<dim;x+=cw)s.add(Math.round(x));
+    return[...s].sort((a,b)=>a-b);
+  }
+  function best(W,H){
+    W=Math.round(W);H=Math.round(H);
+    if(W<Math.min(cl,cw)||H<Math.min(cl,cw))return{count:0,how:null};
+    const key=W+"x"+H;
+    if(memo.has(key))return memo.get(key);
+    let res={count:gridCount(W,H,false),how:{type:"grid",rot:false}};
+    const g1=gridCount(W,H,true);
+    if(g1>res.count)res={count:g1,how:{type:"grid",rot:true}};
+    const bound=areaBound(W,H,cl,cw);
+    if(res.count<bound){
+      for(const x of cuts(W)){
+        if(x>W/2)break; /* 對稱切法同分，只試一半 */
+        if(res.count>=bound)break;
+        if(areaBound(x,H,cl,cw)+areaBound(W-x,H,cl,cw)<=res.count)continue;
+        const c=best(x,H).count+best(W-x,H).count;
+        if(c>res.count)res={count:c,how:{type:"vcut",x}};
+      }
+      for(const y of cuts(H)){
+        if(y>H/2)break;
+        if(res.count>=bound)break;
+        if(areaBound(W,y,cl,cw)+areaBound(W,H-y,cl,cw)<=res.count)continue;
+        const c=best(W,y).count+best(W,H-y).count;
+        if(c>res.count)res={count:c,how:{type:"hcut",y}};
+      }
+    }
+    memo.set(key,res);
+    return res;
+  }
+  function build(W,H,ox,oy,out){
+    const r=best(W,H);if(!r.how)return;
+    if(r.how.type==="grid"){
+      const bw=r.how.rot?cw:cl,bh=r.how.rot?cl:cw;
+      const nx=Math.floor(W/bw+EPS),ny=Math.floor(H/bh+EPS);
+      for(let j=0;j<ny;j++)for(let i=0;i<nx;i++)
+        out.push({x:ox+i*bw,y:oy+j*bh,w:bw,h:bh,rot:r.how.rot});
+    }else if(r.how.type==="vcut"){
+      build(r.how.x,H,ox,oy,out);build(W-r.how.x,H,ox+r.how.x,oy,out);
+    }else{
+      build(W,r.how.y,ox,oy,out);build(W,H-r.how.y,ox,oy+r.how.y,out);
+    }
+  }
+  const boxes=[];build(Math.round(PL),Math.round(PW),0,0,boxes);
+  if(!boxes.length)return boxes;
+  /* 整體置中 */
+  const maxX=Math.max(...boxes.map(b=>b.x+b.w)),maxY=Math.max(...boxes.map(b=>b.y+b.h));
+  const ox=(PL-maxX)/2,oy=(PW-maxY)/2;
+  return boxes.map(b=>({...b,x:b.x+ox,y:b.y+oy}));
+}
+/* 鏡像層（左右翻轉） */
+function mirrorPattern(boxes,PL){
+  return boxes.map(b=>({...b,x:PL-b.x-b.w}));
+}
+/* 支撐統計：upper 每箱被 lower 支撐的比例與接觸箱數 */
+function supportStats(upper,lower){
+  if(!upper.length)return{avg:0,min:0,bridge:0,contacts:0,perBox:[]};
+  const perBox=upper.map(u=>{
+    let sup=0,contacts=0;
+    for(const l of lower){const a=rectOverlapArea(u,l);if(a>EPS){sup+=a;contacts++;}}
+    return{support:Math.min(1,sup/(u.w*u.h)),contacts};
+  });
+  const avg=perBox.reduce((s,p)=>s+p.support,0)/perBox.length;
+  const min=Math.min(...perBox.map(p=>p.support));
+  const bridge=perBox.filter(p=>p.contacts>=2).length/perBox.length;
+  const contacts=perBox.reduce((s,p)=>s+p.contacts,0)/perBox.length;
+  return{avg,min,bridge,contacts,perBox};
+}
+/* 重心（等重）與偏移率 */
+function centroid(boxes){
+  if(!boxes.length)return{x:0,y:0};
+  return{x:boxes.reduce((s,b)=>s+b.x+b.w/2,0)/boxes.length,
+         y:boxes.reduce((s,b)=>s+b.y+b.h/2,0)/boxes.length};
+}
+/* 圖案評估：利用率、交錯支撐、穩定度 */
+function evaluatePattern(boxes,PL,PW,cl,cw){
+  const n=boxes.length, util=n*cl*cw/(PL*PW);
+  const sup=supportStats(mirrorPattern(boxes,PL),boxes);
+  const cg=centroid(boxes);
+  const cgOff=n?Math.hypot(cg.x-PL/2,cg.y-PW/2)/Math.hypot(PL/2,PW/2):1;
+  const stability=n?100*(0.45*sup.avg+0.20*sup.min+0.25*sup.bridge+0.10*(1-Math.min(1,cgOff*2))):0;
+  return{count:n,util,support:sup.avg,minSupport:sup.min,bridge:sup.bridge,
+    contacts:sup.contacts,cg,cgOff,stability};
+}
+/* 搜尋圖案家族（含棧板旋轉），回傳依目標排序的候選清單 */
+function searchPatterns(PL,PW,cl,cw,objective){
+  const fams=[
+    {id:"grid0",name:"區塊圖案（方向 0）",fn:(a,b)=>gridPattern(a,b,cl,cw,false)},
+    {id:"grid1",name:"區塊圖案（方向 1）",fn:(a,b)=>gridPattern(a,b,cl,cw,true)},
+    {id:"rows", name:"列 DP 交錯",        fn:(a,b)=>rowPattern(a,b,cl,cw)},
+    {id:"cols", name:"行 DP 交錯",        fn:(a,b)=>colPattern(a,b,cl,cw)},
+    {id:"guil", name:"斷頭台遞迴",        fn:(a,b)=>guillotinePattern(a,b,cl,cw)},
+  ];
+  const out=[],seen=new Set();
+  for(const rotPallet of[false,true]){
+    if(rotPallet&&PL===PW)continue;
+    const a=rotPallet?PW:PL,b=rotPallet?PL:PW;
+    for(const f of fams){
+      let boxes=f.fn(a,b);
+      if(rotPallet)boxes=boxes.map(x=>({x:x.y,y:x.x,w:x.h,h:x.w,rot:!x.rot}));
+      if(!boxes.length)continue;
+      const sig=boxes.length+"|"+boxes.map(x=>[x.x,x.y,x.w,x.h].join(",")).sort().join(";");
+      if(seen.has(sig))continue; seen.add(sig);
+      const ev=evaluatePattern(boxes,PL,PW,cl,cw);
+      out.push({id:f.id+(rotPallet?"R":""),name:f.name+(rotPallet?"（棧板旋轉）":""),
+        boxes,...ev,score:ev.count+ev.stability/100});
+    }
+  }
+  const obj=objective||"count";
+  out.sort((p,q)=>{
+    if(obj==="balanced")return (q.count+q.stability/25)-(p.count+p.stability/25);
+    if(obj==="stable"&&Math.abs(p.count-q.count)<=1)return q.stability-p.stability;
+    return q.count-p.count||q.stability-p.stability;
+  });
+  return out;
+}
+/* 堆疊規劃：層數、總箱數、立方利用率、總重 */
+function stackPlan(perLayer,cl,cw,ch,PL,PW,maxH,boxKg){
+  const palletH=150,palletKg=25;
+  const layers=Math.max(0,Math.floor((maxH-palletH)/ch+EPS));
+  const total=perLayer*layers;
+  const cubeUtil=maxH>0?(total*cl*cw*ch)/(PL*PW*maxH):0;
+  return{layers,total,cubeUtil,totalKg:total*boxKg+palletKg,
+    stackH:palletH+layers*ch,palletH,palletKg};
+}
+/* ============ UI ============ */
+const $=id=>document.getElementById(id);
+const state={candidates:[],selected:0,view:"A",params:null};
+function ctxOf(cv){try{return cv&&cv.getContext?cv.getContext("2d"):null;}catch(e){return null;}}
+function readParams(){
+  return{PL:+$("inPL").value,PW:+$("inPW").value,cl:+$("inCL").value,cw:+$("inCW").value,
+    ch:+$("inCH").value,kg:+$("inWT").value,maxH:+$("inMH").value,objective:$("objective").value};
+}
+const pct=(x,d=1)=>(100*x).toFixed(d)+"%";
+function drawTop(){
+  const cv=$("cvTop"),ctx=ctxOf(cv);if(!ctx||!state.candidates.length)return;
+  const p=state.params,cand=state.candidates[state.selected];
+  const W=cv.width,H=cv.height,pad=34;
+  const s=Math.min((W-2*pad)/p.PL,(H-2*pad)/p.PW);
+  const ox=(W-p.PL*s)/2,oy=(H-p.PW*s)/2;
+  ctx.clearRect(0,0,W,H);
+  ctx.fillStyle="#5b4632";ctx.fillRect(ox,oy,p.PL*s,p.PW*s);
+  /* 棧板木條紋 */
+  ctx.strokeStyle="rgba(0,0,0,.25)";ctx.lineWidth=1;
+  for(let i=1;i<5;i++){ctx.beginPath();ctx.moveTo(ox,oy+p.PW*s*i/5);ctx.lineTo(ox+p.PL*s,oy+p.PW*s*i/5);ctx.stroke();}
+  const drawLayer=(boxes,alpha,dashed)=>{
+    boxes.forEach((b,i)=>{
+      ctx.globalAlpha=alpha;
+      ctx.fillStyle=b.rot?"#7fb069":"#e8a33d";
+      ctx.fillRect(ox+b.x*s+1.5,oy+b.y*s+1.5,b.w*s-3,b.h*s-3);
+      ctx.strokeStyle="#241708";ctx.lineWidth=1.4;
+      if(dashed)ctx.setLineDash([5,4]);else ctx.setLineDash([]);
+      ctx.strokeRect(ox+b.x*s+1.5,oy+b.y*s+1.5,b.w*s-3,b.h*s-3);
+      ctx.setLineDash([]);
+      if(b.w*s>34&&b.h*s>22){
+        ctx.fillStyle="rgba(28,19,10,.85)";ctx.font="700 12px system-ui";ctx.textAlign="center";
+        ctx.fillText(String(i+1),ox+(b.x+b.w/2)*s,oy+(b.y+b.h/2)*s+4);
+      }
+    });
+    ctx.globalAlpha=1;
+  };
+  if(state.view==="A")drawLayer(cand.boxes,1,false);
+  else if(state.view==="B")drawLayer(mirrorPattern(cand.boxes,p.PL),1,false);
+  else{drawLayer(cand.boxes,0.55,false);drawLayer(mirrorPattern(cand.boxes,p.PL),0.75,true);}
+  /* 重心標記 */
+  const cg=cand.cg;
+  ctx.strokeStyle="#fff";ctx.lineWidth=2;
+  ctx.beginPath();ctx.arc(ox+cg.x*s,oy+cg.y*s,6,0,7);ctx.stroke();
+  ctx.beginPath();ctx.moveTo(ox+cg.x*s-9,oy+cg.y*s);ctx.lineTo(ox+cg.x*s+9,oy+cg.y*s);
+  ctx.moveTo(ox+cg.x*s,oy+cg.y*s-9);ctx.lineTo(ox+cg.x*s,oy+cg.y*s+9);ctx.stroke();
+  ctx.fillStyle="#b8a58c";ctx.font="13px system-ui";ctx.textAlign="center";
+  ctx.fillText(p.PL+" mm",W/2,oy-10);
+  ctx.save();ctx.translate(16,H/2);ctx.rotate(-Math.PI/2);ctx.fillText(p.PW+" mm",0,0);ctx.restore();
+}
+function drawSide(){
+  const cv=$("cvSide"),ctx=ctxOf(cv);if(!ctx||!state.candidates.length)return;
+  const p=state.params,cand=state.candidates[state.selected];
+  const plan=stackPlan(cand.count,p.cl,p.cw,p.ch,p.PL,p.PW,p.maxH,p.kg);
+  const W=cv.width,H=cv.height,pad=40,base=H-34;
+  const s=Math.min((W-2*pad)/p.PL,(base-16)/Math.max(plan.stackH,1));
+  const ox=(W-p.PL*s)/2;
+  ctx.clearRect(0,0,W,H);
+  /* 最大高包絡 */
+  ctx.strokeStyle="rgba(228,87,46,.7)";ctx.setLineDash([6,5]);ctx.lineWidth=1.4;
+  ctx.strokeRect(ox,base-p.maxH*s,p.PL*s,p.maxH*s);ctx.setLineDash([]);
+  ctx.fillStyle="#e4572e";ctx.font="12px system-ui";ctx.textAlign="left";
+  ctx.fillText("最大高 "+p.maxH+" mm",ox+4,base-p.maxH*s-5);
+  /* 棧板 */
+  ctx.fillStyle="#8a6a45";ctx.fillRect(ox,base-150*s,p.PL*s,150*s);
+  ctx.fillStyle="#241708";
+  for(let i=0;i<3;i++)ctx.fillRect(ox+p.PL*s*(0.06+i*0.4),base-105*s,p.PL*s*0.12,60*s);
+  /* 各層：以該層箱子的 x 投影畫出（A/B 交替） */
+  for(let layer=0;layer<plan.layers;layer++){
+    const boxes=layer%2?mirrorPattern(cand.boxes,p.PL):cand.boxes;
+    const yTop=base-(150+(layer+1)*p.ch)*s;
+    for(const b of boxes){
+      ctx.fillStyle=b.rot?"rgba(127,176,105,.88)":"rgba(232,163,61,.88)";
+      ctx.fillRect(ox+b.x*s+1,yTop+1,b.w*s-2,p.ch*s-2);
+      ctx.strokeStyle="rgba(36,23,8,.8)";ctx.lineWidth=1;
+      ctx.strokeRect(ox+b.x*s+1,yTop+1,b.w*s-2,p.ch*s-2);
+    }
+  }
+  ctx.fillStyle="#b8a58c";ctx.font="13px system-ui";ctx.textAlign="center";
+  ctx.fillText(plan.layers+" 層 × "+cand.count+" 箱 = "+plan.total+" 箱，總高 "+plan.stackH+" mm",W/2,H-10);
+}
+function render(){
+  const p=readParams();state.params=p;
+  $("vPL").textContent=p.PL;$("vPW").textContent=p.PW;$("vCL").textContent=p.cl;
+  $("vCW").textContent=p.cw;$("vCH").textContent=p.ch;$("vWT").textContent=p.kg;$("vMH").textContent=p.maxH;
+  state.candidates=searchPatterns(p.PL,p.PW,p.cl,p.cw,p.objective);
+  if(state.selected>=state.candidates.length)state.selected=0;
+  const bound=areaBound(p.PL,p.PW,p.cl,p.cw);
+  if(!state.candidates.length){
+    $("fitNote").innerHTML='<span class="warn">紙箱放不進棧板：請縮小紙箱或放大棧板。</span>';
+    $("candBody").innerHTML="";return;
+  }
+  const best=state.candidates[0];
+  $("fitNote").innerHTML=best.count>=bound
+    ?"最佳圖案已達<b>面積上界 "+bound+" 箱</b>，不可能再多。"
+    :"面積上界 "+bound+" 箱，目前最佳 "+best.count+" 箱（差距 "+(bound-best.count)+"，受幾何形狀限制）。";
+  const cand=state.candidates[state.selected];
+  const plan=stackPlan(cand.count,p.cl,p.cw,p.ch,p.PL,p.PW,p.maxH,p.kg);
+  $("patTitle").textContent="圖案俯視圖 — "+cand.name;
+  $("kCount").textContent=cand.count;$("kBound").textContent=bound;
+  $("kUtil").textContent=pct(cand.util);
+  $("kLayers").textContent=plan.layers;$("kTotal").textContent=plan.total;
+  $("kCube").textContent=pct(plan.cubeUtil);
+  $("kWeight").textContent=plan.totalKg.toFixed(0)+" kg";
+  $("kStab").textContent=cand.stability.toFixed(0);
+  $("vSup").textContent=pct(cand.support);$("barSup").style.width=pct(cand.support);
+  $("vMinSup").textContent=pct(cand.minSupport);$("barMinSup").style.width=pct(cand.minSupport);
+  $("vBridge").textContent=pct(cand.bridge);$("barBridge").style.width=pct(cand.bridge);
+  $("vCg").textContent=pct(cand.cgOff);$("barCg").style.width=pct(Math.min(1,cand.cgOff*2));
+  $("stabNote").innerHTML=cand.bridge===0
+    ?"此圖案鏡像後仍與下層完全對齊（柱式堆疊）：支撐率最高、抗壓佳，但<b>無跨縫橋接</b>，水平滑移風險較高，建議纏膜或加防滑墊。"
+    :"交錯生效：上層平均每箱壓住 <b>"+cand.contacts.toFixed(2)+"</b> 個下層箱，橋接率 "+pct(cand.bridge,0)+"，載重分散且抗滑移。";
+  $("candBody").innerHTML=state.candidates.map((c,i)=>
+    '<tr data-i="'+i+'" class="'+(i===state.selected?"sel":"")+'"><td>'+c.name+"</td><td>"+c.count+
+    "</td><td>"+pct(c.util)+"</td><td>"+pct(c.support)+"</td><td>"+pct(c.bridge)+
+    "</td><td>"+c.stability.toFixed(0)+"</td><td>"+c.score.toFixed(2)+"</td></tr>").join("");
+  drawTop();drawSide();
+}
+["inPL","inPW","inCL","inCW","inCH","inWT","inMH"].forEach(id=>$(id).addEventListener("input",()=>{
+  if(id==="inPL"||id==="inPW")$("preset").value="custom";
+  state.selected=0;render();
+}));
+$("objective").addEventListener("change",()=>{state.selected=0;render();});
+$("preset").addEventListener("change",e=>{
+  if(e.target.value==="custom")return;
+  const[a,b]=e.target.value.split("x").map(Number);
+  $("inPL").value=a;$("inPW").value=b;state.selected=0;render();
+});
+$("candBody").addEventListener("click",e=>{
+  const tr=e.target.closest("tr[data-i]");if(!tr)return;
+  state.selected=+tr.dataset.i;render();
+});
+[["btnLayerA","A"],["btnLayerB","B"],["btnLayerAB","AB"]].forEach(([id,v])=>{
+  $(id).addEventListener("click",()=>{
+    state.view=v;
+    ["btnLayerA","btnLayerB","btnLayerAB"].forEach(x=>$(x).classList.toggle("on",x===id));
+    drawTop();
+  });
+});
+render();
+window.__app={rectOverlapArea,areaBound,gridPattern,rowPattern,colPattern,guillotinePattern,
+  mirrorPattern,supportStats,centroid,evaluatePattern,searchPatterns,stackPlan,state,render};
+</script>
+</body>
+</html>
